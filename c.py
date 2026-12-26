@@ -7,10 +7,11 @@ deb2pkgbuild.py — 从 .deb 文件生成 Arch Linux PKGBUILD 框架
 import argparse
 import io
 import os
-import shutil
+import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from email.parser import HeaderParser
 from pathlib import Path
 
@@ -101,10 +102,15 @@ package() {{
 
 
 def generate_pkgbuild(meta: dict, data_dir: Path, outdir: Path) -> Path:
-    pkgname = meta.get("Package", "unknown")
-    pkgver = meta.get("Version", "0.0.0").split("-")[0]  # 去掉 Debian revision
+    pkgname = meta.get("Package", "unknown").strip().lower()
+    pkgname = re.sub(r"[^a-z0-9@._+-]", "-", pkgname) or "unknown"
+    pkgver = meta.get("Version", "0.0.0").split(":", 1)[-1].split("-", 1)[0]
+    pkgver = re.sub(r"[^a-zA-Z0-9._+]", "_", pkgver)
+    if not pkgver:
+        pkgver = "0.0.0"
     pkgrel = "1"
-    pkgdesc = meta.get("Description", "").replace('"', '\\"')
+    pkgdesc = " ".join(meta.get("Description", "").split())
+    pkgdesc = pkgdesc.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     if len(pkgdesc) > 200:
         pkgdesc = pkgdesc[:197] + "..."
 
@@ -121,9 +127,9 @@ def generate_pkgbuild(meta: dict, data_dir: Path, outdir: Path) -> Path:
     elif deb_arch == "all":
         arch = "any"
 
-    url = meta.get("Homepage", "")
+    url = meta.get("Homepage", "").replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     depends_list = parse_depends(meta.get("Depends", ""))
-    depends_str = ", ".join(f"'{d}'" for d in depends_list)
+    depends_str = " ".join(f"'{d}'" for d in depends_list)
 
     content = PKGBUILD_TEMPLATE.format(
         pkgname=pkgname,
@@ -153,36 +159,33 @@ def main():
         sys.exit(f"文件不存在: {deb_path}")
 
     outdir = args.output.resolve()
-    workdir = outdir / "_work"
-    if outdir.exists():
-        shutil.rmtree(outdir)
-    workdir.mkdir(parents=True)
+    outdir.mkdir(parents=True, exist_ok=True)
 
-    # 1) ar 解包
-    extract_ar(deb_path, workdir)
+    with tempfile.TemporaryDirectory(prefix="deb2pkgbuild-") as workdir_name:
+        workdir = Path(workdir_name)
 
-    # 2) 解 control.tar.*
-    control_member = find_member(workdir, "control.tar")
-    control_dir = workdir / "control"
-    extract_tar(control_member, control_dir)
+        # 1) ar 解包
+        extract_ar(deb_path, workdir)
 
-    # 3) 解析 control
-    meta = parse_control(control_dir)
-    print("解析到的 control 字段:")
-    for k, v in meta.items():
-        print(f"  {k}: {v}")
+        # 2) 解 control.tar.*
+        control_member = find_member(workdir, "control.tar")
+        control_dir = workdir / "control"
+        extract_tar(control_member, control_dir)
 
-    # 4) 解 data.tar.* 到 data/
-    data_member = find_member(workdir, "data.tar")
-    data_dir = outdir / "data"
-    extract_tar(data_member, data_dir)
+        # 3) 解析 control
+        meta = parse_control(control_dir)
+        print("解析到的 control 字段:")
+        for k, v in meta.items():
+            print(f"  {k}: {v}")
 
-    # 5) 生成 PKGBUILD
-    pkgbuild_path = generate_pkgbuild(meta, data_dir, outdir)
-    print(f"\nPKGBUILD 已生成: {pkgbuild_path}")
+        # 4) 解 data.tar.* 到 data/
+        data_member = find_member(workdir, "data.tar")
+        data_dir = outdir / "data"
+        extract_tar(data_member, data_dir)
 
-    # 6) 清理 workdir
-    shutil.rmtree(workdir)
+        # 5) 生成 PKGBUILD
+        pkgbuild_path = generate_pkgbuild(meta, data_dir, outdir)
+        print(f"\nPKGBUILD 已生成: {pkgbuild_path}")
 
     # 7) 提示后续步骤
     print(f"""
