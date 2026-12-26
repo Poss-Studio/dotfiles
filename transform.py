@@ -180,13 +180,6 @@ def main():
     ap.add_argument("--no-sort", action="store_true", help="保持命令行给出的顺序，不自动排序")
     args = ap.parse_args()
 
-    if args.margin < 0:
-        sys.exit("--margin 不能小于 0")
-    if args.dpi <= 0:
-        sys.exit("--dpi 必须大于 0")
-    if args.max_size < 0:
-        sys.exit("--max-size 不能小于 0")
-
     # 没给参数或者指定 --gui，就走图形界面
     if args.gui or not args.inputs:
         run_gui()
