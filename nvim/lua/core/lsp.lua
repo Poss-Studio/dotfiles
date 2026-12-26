@@ -35,7 +35,7 @@ vim.lsp.config('pyright', {
     cmd = { "pyright-langserver", "--stdio" },
     filetypes = { 'python' }
 })
-vim.lsp.enable({ 'clangd', 'tsserver', 'lua_ls', "rust-analyzer", "pyright", "tsgo" })
+vim.lsp.enable({ 'clangd', 'tsserver', 'lua_ls', "rust-analyzer", "pyright" })
 vim.keymap.set('n', 'gl', vim.diagnostic.open_float)
 vim.opt.complete:append('o')
 vim.opt.completeopt = { 'menu', 'menuone', 'noselect' }
